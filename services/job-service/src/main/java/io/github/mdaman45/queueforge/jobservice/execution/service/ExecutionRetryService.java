@@ -1,9 +1,9 @@
+
 package io.github.mdaman45.queueforge.jobservice.execution.service;
 
 import io.github.mdaman45.queueforge.jobservice.execution.entity.Execution;
 import io.github.mdaman45.queueforge.jobservice.execution.enums.ExecutionStatus;
 import io.github.mdaman45.queueforge.jobservice.execution.repository.ExecutionRepository;
-import io.github.mdaman45.queueforge.jobservice.execution.state.ExecutionStateMachine;
 import io.github.mdaman45.queueforge.jobservice.retry.entity.RetryPolicy;
 import io.github.mdaman45.queueforge.jobservice.retry.service.RetryBackoffService;
 import io.github.mdaman45.queueforge.jobservice.retry.service.RetryDecisionService;
@@ -41,20 +41,6 @@ public class ExecutionRetryService {
 
         if (!shouldRetry) {
             return failedExecution;
-        }
-
-        boolean validTransition = ExecutionStateMachine.isValidTransition(
-                failedExecution.getStatus(),
-                ExecutionStatus.WAITING_FOR_RETRY
-        );
-
-        if (!validTransition) {
-            throw new IllegalStateException(
-                    "Execution cannot transition from "
-                            + failedExecution.getStatus()
-                            + " to "
-                            + ExecutionStatus.WAITING_FOR_RETRY
-            );
         }
 
         long delaySeconds =

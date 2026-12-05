@@ -1,7 +1,7 @@
+
 package io.github.mdaman45.queueforge.jobservice.execution.service;
 
 import io.github.mdaman45.queueforge.jobservice.execution.entity.Execution;
-import io.github.mdaman45.queueforge.jobservice.execution.enums.ExecutionStatus;
 import io.github.mdaman45.queueforge.jobservice.execution.repository.ExecutionRepository;
 import io.github.mdaman45.queueforge.jobservice.job.entity.Job;
 import io.github.mdaman45.queueforge.jobservice.retry.entity.RetryPolicy;
@@ -46,9 +46,6 @@ class ExecutionRetryServiceTest {
 
         when(failedExecution.getAttemptNumber())
                 .thenReturn(1);
-
-        when(failedExecution.getStatus())
-                .thenReturn(ExecutionStatus.FAILED);
 
         when(failedExecution.getJob())
                 .thenReturn(job);
@@ -136,6 +133,6 @@ class ExecutionRetryServiceTest {
         );
 
         verify(failedExecution, never())
-                .setStatus(ExecutionStatus.WAITING_FOR_RETRY);
+                .setStatus(any());
     }
 }

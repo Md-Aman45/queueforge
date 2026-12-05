@@ -1,3 +1,4 @@
+
 package io.github.mdaman45.queueforge.jobservice.execution.service;
 
 import io.github.mdaman45.queueforge.jobservice.execution.dto.ExecutionResponse;
@@ -7,6 +8,7 @@ import io.github.mdaman45.queueforge.jobservice.execution.repository.ExecutionRe
 import io.github.mdaman45.queueforge.jobservice.execution.state.ExecutionStateMachine;
 import io.github.mdaman45.queueforge.jobservice.exception.ResourceNotFoundException;
 import io.github.mdaman45.queueforge.jobservice.job.entity.Job;
+import io.github.mdaman45.queueforge.jobservice.job.enums.JobStatus;
 import io.github.mdaman45.queueforge.jobservice.job.repository.JobRepository;
 
 import org.springframework.stereotype.Service;
@@ -35,6 +37,7 @@ public class ExecutionService {
         this.executionDispatcher = executionDispatcher;
     }
 
+    @Transactional
     public Execution createInitialExecution(Job job) {
 
         Execution execution = new Execution(
@@ -67,7 +70,7 @@ public class ExecutionService {
                                 new ResourceNotFoundException(
                                         "Execution not found with id: "
                                                 + executionId
-                        )
+                                )
                         );
 
         return mapToResponse(execution);
@@ -103,6 +106,11 @@ public class ExecutionService {
         }
 
         execution.setStatus(ExecutionStatus.RUNNING);
+
+        Job job = execution.getJob();
+        job.setStatus(JobStatus.RUNNING);
+
+        jobRepository.save(job);
 
         Execution savedExecution =
                 executionRepository.save(execution);
@@ -161,6 +169,11 @@ public class ExecutionService {
         execution.setStatus(ExecutionStatus.SUCCEEDED);
         execution.setCompletedAt(Instant.now());
 
+        Job job = execution.getJob();
+        job.setStatus(JobStatus.COMPLETED);
+
+        jobRepository.save(job);
+
         Execution savedExecution =
                 executionRepository.save(execution);
 
@@ -202,10 +215,25 @@ public class ExecutionService {
         Execution failedExecution =
                 executionRepository.save(execution);
 
-        executionRetryService.prepareRetry(
-                failedExecution,
-                failedExecution.getJob().getRetryPolicy()
-        );
+        Execution retryExecution =
+                executionRetryService.prepareRetry(
+                        failedExecution,
+                        failedExecution.getJob().getRetryPolicy()
+                );
+
+        Job job = failedExecution.getJob();
+
+        if (retryExecution.getStatus()
+                == ExecutionStatus.WAITING_FOR_RETRY) {
+
+            job.setStatus(JobStatus.RETRYING);
+
+        } else {
+
+            job.setStatus(JobStatus.FAILED);
+        }
+
+        jobRepository.save(job);
 
         return failedExecution;
     }

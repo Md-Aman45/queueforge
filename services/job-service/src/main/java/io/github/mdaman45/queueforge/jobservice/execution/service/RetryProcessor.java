@@ -1,3 +1,4 @@
+
 package io.github.mdaman45.queueforge.jobservice.execution.service;
 
 import io.github.mdaman45.queueforge.jobservice.execution.entity.Execution;
@@ -6,8 +7,11 @@ import io.github.mdaman45.queueforge.jobservice.execution.repository.ExecutionRe
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 
 @Service
@@ -36,6 +40,8 @@ public class RetryProcessor {
                                 now
                         );
 
+        List<Execution> executionsToDispatch = new ArrayList<>();
+
         for (Execution execution : dueExecutions) {
 
             execution.setStatus(ExecutionStatus.STARTED);
@@ -45,7 +51,34 @@ public class RetryProcessor {
             Execution savedExecution =
                     executionRepository.save(execution);
 
-            executionDispatcher.dispatch(savedExecution);
+            executionsToDispatch.add(savedExecution);
+        }
+
+        if (!executionsToDispatch.isEmpty()) {
+
+            List<Execution> dispatchAfterCommit =
+                    List.copyOf(executionsToDispatch);
+
+            if (TransactionSynchronizationManager.isSynchronizationActive()) {
+
+                TransactionSynchronizationManager.registerSynchronization(
+                        new TransactionSynchronization() {
+
+                            @Override
+                            public void afterCommit() {
+                                dispatchAfterCommit.forEach(
+                                        executionDispatcher::dispatch
+                                );
+                            }
+                        }
+                );
+
+            } else {
+
+                dispatchAfterCommit.forEach(
+                        executionDispatcher::dispatch
+                );
+            }
         }
     }
 }
