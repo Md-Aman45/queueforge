@@ -16,7 +16,8 @@ public class JobStateMachine {
                     JobStatus.RUNNING,
                     Set.of(
                             JobStatus.COMPLETED,
-                            JobStatus.FAILED
+                            JobStatus.FAILED,
+                            JobStatus.RETRYING
                     ),
 
                     JobStatus.FAILED,
@@ -33,7 +34,6 @@ public class JobStateMachine {
 
                     JobStatus.DEAD_LETTER,
                     Set.of()
-
             );
 
     public static boolean isValidTransition(
@@ -44,7 +44,5 @@ public class JobStateMachine {
         return VALID_TRANSITIONS
                 .getOrDefault(current, Set.of())
                 .contains(next);
-
     }
-
 }

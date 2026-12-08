@@ -1,3 +1,4 @@
+
 package io.github.mdaman45.queueforge.jobservice.execution.service;
 
 import io.github.mdaman45.queueforge.jobservice.execution.entity.Execution;
@@ -6,6 +7,7 @@ import io.github.mdaman45.queueforge.jobservice.execution.repository.ExecutionRe
 import io.github.mdaman45.queueforge.jobservice.job.entity.Job;
 import io.github.mdaman45.queueforge.jobservice.job.repository.JobRepository;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -13,8 +15,14 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -46,6 +54,14 @@ class ExecutionServiceTest {
         );
     }
 
+    @AfterEach
+    void tearDown() {
+
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
     @Test
     void shouldCreateExecutionService() {
 
@@ -53,7 +69,9 @@ class ExecutionServiceTest {
     }
 
     @Test
-    void shouldDispatchInitialExecution() {
+    void shouldDispatchInitialExecutionAfterTransactionCommit() {
+
+        TransactionSynchronizationManager.initSynchronization();
 
         Job job = new Job();
 
@@ -71,6 +89,18 @@ class ExecutionServiceTest {
                 executionService.createInitialExecution(job);
 
         assertNotNull(result);
+
+        // Dispatch must not happen before transaction commit.
+        verify(executionDispatcher, never())
+                .dispatch(savedExecution);
+
+        // Simulate the transaction's after-commit callback.
+        List<TransactionSynchronization> synchronizations =
+                TransactionSynchronizationManager.getSynchronizations();
+
+        synchronizations.forEach(
+                TransactionSynchronization::afterCommit
+        );
 
         verify(executionDispatcher)
                 .dispatch(savedExecution);

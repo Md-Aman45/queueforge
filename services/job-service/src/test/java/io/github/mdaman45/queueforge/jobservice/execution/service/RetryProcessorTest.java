@@ -1,3 +1,4 @@
+
 package io.github.mdaman45.queueforge.jobservice.execution.service;
 
 import io.github.mdaman45.queueforge.jobservice.execution.entity.Execution;
@@ -12,6 +13,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -30,36 +32,53 @@ class RetryProcessorTest {
     private RetryProcessor retryProcessor;
 
     @Test
-    void shouldStartDueRetryExecution() {
+    void shouldClaimAndDispatchDueRetryExecution() {
 
-        Execution execution = mock(Execution.class);
+        String executionId = "execution-123";
+
+        Execution candidateExecution = mock(Execution.class);
+        Execution claimedExecution = mock(Execution.class);
+
+        when(candidateExecution.getId())
+                .thenReturn(executionId);
 
         when(executionRepository
                 .findByStatusAndNextAttemptAtLessThanEqual(
                         eq(ExecutionStatus.WAITING_FOR_RETRY),
                         any(Instant.class)
                 ))
-                .thenReturn(List.of(execution));
+                .thenReturn(List.of(candidateExecution));
 
-        when(executionRepository.save(execution))
-                .thenReturn(execution);
+        when(executionRepository.claimDueRetry(
+                eq(executionId),
+                eq(ExecutionStatus.WAITING_FOR_RETRY),
+                eq(ExecutionStatus.STARTED),
+                any(Instant.class),
+                any(Instant.class)
+        )).thenReturn(1);
+
+        when(executionRepository.findById(executionId))
+                .thenReturn(Optional.of(claimedExecution));
 
         retryProcessor.processDueRetries();
 
-        verify(execution)
-                .setStatus(ExecutionStatus.STARTED);
-
-        verify(execution)
-                .setStartedAt(any(Instant.class));
-
-        verify(execution)
-                .setNextAttemptAt(null);
+        verify(executionRepository)
+                .claimDueRetry(
+                        eq(executionId),
+                        eq(ExecutionStatus.WAITING_FOR_RETRY),
+                        eq(ExecutionStatus.STARTED),
+                        any(Instant.class),
+                        any(Instant.class)
+                );
 
         verify(executionRepository)
-                .save(execution);
+                .findById(executionId);
 
         verify(executionDispatcher)
-                .dispatch(execution);
+                .dispatch(claimedExecution);
+
+        verify(executionRepository, never())
+                .save(any(Execution.class));
     }
 
     @Test
@@ -75,7 +94,56 @@ class RetryProcessorTest {
         retryProcessor.processDueRetries();
 
         verify(executionRepository, never())
-                .save(any(Execution.class));
+                .claimDueRetry(
+                        any(),
+                        any(),
+                        any(),
+                        any(),
+                        any()
+                );
+
+        verify(executionDispatcher, never())
+                .dispatch(any(Execution.class));
+    }
+
+    @Test
+    void shouldNotDispatchWhenRetryIsAlreadyClaimed() {
+
+        String executionId = "execution-123";
+
+        Execution candidateExecution = mock(Execution.class);
+
+        when(candidateExecution.getId())
+                .thenReturn(executionId);
+
+        when(executionRepository
+                .findByStatusAndNextAttemptAtLessThanEqual(
+                        eq(ExecutionStatus.WAITING_FOR_RETRY),
+                        any(Instant.class)
+                ))
+                .thenReturn(List.of(candidateExecution));
+
+        when(executionRepository.claimDueRetry(
+                eq(executionId),
+                eq(ExecutionStatus.WAITING_FOR_RETRY),
+                eq(ExecutionStatus.STARTED),
+                any(Instant.class),
+                any(Instant.class)
+        )).thenReturn(0);
+
+        retryProcessor.processDueRetries();
+
+        verify(executionRepository)
+                .claimDueRetry(
+                        eq(executionId),
+                        eq(ExecutionStatus.WAITING_FOR_RETRY),
+                        eq(ExecutionStatus.STARTED),
+                        any(Instant.class),
+                        any(Instant.class)
+                );
+
+        verify(executionRepository, never())
+                .findById(executionId);
 
         verify(executionDispatcher, never())
                 .dispatch(any(Execution.class));

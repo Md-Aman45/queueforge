@@ -33,6 +33,7 @@ public class RetryProcessor {
 
         Instant now = Instant.now();
 
+        // Find executions whose retry time has arrived.
         List<Execution> dueExecutions =
                 executionRepository
                         .findByStatusAndNextAttemptAtLessThanEqual(
@@ -44,16 +45,35 @@ public class RetryProcessor {
 
         for (Execution execution : dueExecutions) {
 
-            execution.setStatus(ExecutionStatus.STARTED);
-            execution.setStartedAt(now);
-            execution.setNextAttemptAt(null);
+            // Atomically claim the retry in the database.
+            int claimed =
+                    executionRepository.claimDueRetry(
+                            execution.getId(),
+                            ExecutionStatus.WAITING_FOR_RETRY,
+                            ExecutionStatus.STARTED,
+                            now,
+                            now
+                    );
 
-            Execution savedExecution =
-                    executionRepository.save(execution);
+            // Another processor may already have claimed it.
+            if (claimed == 0) {
+                continue;
+            }
 
-            executionsToDispatch.add(savedExecution);
+            // Reload because the bulk update clears the persistence context.
+            Execution claimedExecution =
+                    executionRepository.findById(execution.getId())
+                            .orElseThrow(() ->
+                                    new IllegalStateException(
+                                            "Claimed execution not found: "
+                                                    + execution.getId()
+                                    )
+                            );
+
+            executionsToDispatch.add(claimedExecution);
         }
 
+        // Dispatch only after the database transaction commits.
         if (!executionsToDispatch.isEmpty()) {
 
             List<Execution> dispatchAfterCommit =

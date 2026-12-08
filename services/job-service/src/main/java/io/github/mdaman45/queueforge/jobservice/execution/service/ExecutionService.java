@@ -13,6 +13,8 @@ import io.github.mdaman45.queueforge.jobservice.job.repository.JobRepository;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Instant;
 import java.util.List;
@@ -37,6 +39,10 @@ public class ExecutionService {
         this.executionDispatcher = executionDispatcher;
     }
 
+    /**
+     * Creates the first execution for a job.
+     * Dispatches the message only after the database transaction commits.
+     */
     @Transactional
     public Execution createInitialExecution(Job job) {
 
@@ -51,7 +57,15 @@ public class ExecutionService {
         Execution savedExecution =
                 executionRepository.save(execution);
 
-        executionDispatcher.dispatch(savedExecution);
+        TransactionSynchronizationManager.registerSynchronization(
+                new TransactionSynchronization() {
+
+                    @Override
+                    public void afterCommit() {
+                        executionDispatcher.dispatch(savedExecution);
+                    }
+                }
+        );
 
         return savedExecution;
     }
@@ -76,10 +90,36 @@ public class ExecutionService {
         return mapToResponse(execution);
     }
 
+    /**
+     * Atomically claims an execution.
+     *
+     * Only one consumer can transition STARTED -> RUNNING.
+     *
+     * @return true if successfully claimed;
+     *         false if already claimed or no longer STARTED.
+     */
     @Transactional
-    public ExecutionResponse startExecution(
-            String executionId
-    ) {
+    public boolean claimExecution(String executionId) {
+
+        int updatedRows =
+                executionRepository.updateStatusIfCurrent(
+                        executionId,
+                        ExecutionStatus.STARTED,
+                        ExecutionStatus.RUNNING
+                );
+
+        if (updatedRows == 0) {
+
+            executionRepository.findById(executionId)
+                    .orElseThrow(() ->
+                            new ResourceNotFoundException(
+                                    "Execution not found with id: "
+                                            + executionId
+                            )
+                    );
+
+            return false;
+        }
 
         Execution execution =
                 executionRepository.findById(executionId)
@@ -90,13 +130,35 @@ public class ExecutionService {
                                 )
                         );
 
-        boolean validTransition =
-                ExecutionStateMachine.isValidTransition(
-                        execution.getStatus(),
-                        ExecutionStatus.RUNNING
-                );
+        Job job = execution.getJob();
+        job.setStatus(JobStatus.RUNNING);
 
-        if (!validTransition) {
+        jobRepository.save(job);
+
+        return true;
+    }
+
+    /**
+     * Retained for existing callers that expect ExecutionResponse.
+     */
+    @Transactional
+    public ExecutionResponse startExecution(
+            String executionId
+    ) {
+
+        boolean claimed = claimExecution(executionId);
+
+        if (!claimed) {
+
+            Execution execution =
+                    executionRepository.findById(executionId)
+                            .orElseThrow(() ->
+                                    new ResourceNotFoundException(
+                                            "Execution not found with id: "
+                                                    + executionId
+                                    )
+                            );
+
             throw new IllegalStateException(
                     "Execution cannot transition from "
                             + execution.getStatus()
@@ -105,17 +167,7 @@ public class ExecutionService {
             );
         }
 
-        execution.setStatus(ExecutionStatus.RUNNING);
-
-        Job job = execution.getJob();
-        job.setStatus(JobStatus.RUNNING);
-
-        jobRepository.save(job);
-
-        Execution savedExecution =
-                executionRepository.save(execution);
-
-        return mapToResponse(savedExecution);
+        return getExecutionById(executionId);
     }
 
     public List<ExecutionResponse> getExecutionsByJobId(

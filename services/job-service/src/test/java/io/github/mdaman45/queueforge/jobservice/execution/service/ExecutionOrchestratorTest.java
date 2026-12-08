@@ -1,19 +1,21 @@
+
 package io.github.mdaman45.queueforge.jobservice.execution.service;
 
 import io.github.mdaman45.queueforge.jobservice.execution.dto.JobExecutionMessage;
-
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 class ExecutionOrchestratorTest {
 
     @Test
-    void shouldStartExecuteAndCompleteExecution() {
+    void shouldClaimExecuteAndCompleteExecution() {
 
         ExecutionService executionService =
                 mock(ExecutionService.class);
@@ -38,13 +40,16 @@ class ExecutionOrchestratorTest {
                         "COMMUNICATION"
                 );
 
+        when(executionService.claimExecution("execution-123"))
+                .thenReturn(true);
+
         when(registry.getExecutor(message))
                 .thenReturn(executor);
 
         orchestrator.execute(message);
 
         verify(executionService)
-                .startExecution("execution-123");
+                .claimExecution("execution-123");
 
         verify(registry)
                 .getExecutor(message);
@@ -82,6 +87,9 @@ class ExecutionOrchestratorTest {
                         "COMMUNICATION"
                 );
 
+        when(executionService.claimExecution("execution-456"))
+                .thenReturn(true);
+
         when(registry.getExecutor(message))
                 .thenReturn(executor);
 
@@ -98,12 +106,49 @@ class ExecutionOrchestratorTest {
         );
 
         verify(executionService)
-                .startExecution("execution-456");
+                .claimExecution("execution-456");
+
+        verify(registry)
+                .getExecutor(message);
 
         verify(executor)
                 .execute(message);
 
         verify(executionService)
                 .failExecution("execution-456");
+    }
+
+    @Test
+    void shouldSkipExecutionWhenAlreadyClaimed() {
+
+        ExecutionService executionService =
+                mock(ExecutionService.class);
+
+        JobExecutorRegistry registry =
+                mock(JobExecutorRegistry.class);
+
+        ExecutionOrchestrator orchestrator =
+                new ExecutionOrchestrator(
+                        executionService,
+                        registry
+                );
+
+        JobExecutionMessage message =
+                new JobExecutionMessage(
+                        "execution-789",
+                        "job-789",
+                        1,
+                        "COMMUNICATION"
+                );
+
+        when(executionService.claimExecution("execution-789"))
+                .thenReturn(false);
+
+        orchestrator.execute(message);
+
+        verify(executionService)
+                .claimExecution("execution-789");
+
+        verifyNoInteractions(registry);
     }
 }
